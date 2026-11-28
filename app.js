@@ -67,7 +67,7 @@ function downloadComparisonCSV() {
   const quote = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
   const csv = [columns, ...rows].map(row => row.map(quote).join(",")).join("\r\n") + "\r\n";
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = el("a"); link.href = url; link.download = "when-labels-matter-comparisons.csv";
+  const link = el("a"); link.href = url; link.download = "what-the-ai-saw-comparisons.csv";
   document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -550,7 +550,7 @@ function renderResults() {
   target.append(renderFactorAnalysis(matches.map(item => item.record)));
   const tools = el("div", "review-tools");
   const exportButton = el("button", "secondary", "Export analyst notes (JSON)"); exportButton.type = "button";
-  exportButton.addEventListener("click", () => downloadJSON("when-labels-matter-notes.json", { schema_version: 1, dataset: datasetSignature(), exported_at: new Date().toISOString(), reviews: state.reviews }));
+  exportButton.addEventListener("click", () => downloadJSON("what-the-ai-saw-notes.json", { schema_version: 1, dataset: datasetSignature(), exported_at: new Date().toISOString(), reviews: state.reviews }));
   const csvButton = el("button", "secondary", "Export comparison rows (CSV)"); csvButton.type = "button";
   csvButton.addEventListener("click", downloadComparisonCSV);
   tools.append(exportButton, csvButton, el("span", "muted", `${state.records.filter(reviewed).length} question cases reviewed in this browser.`));
