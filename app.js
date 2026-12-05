@@ -85,13 +85,8 @@ function setView(view) {
 }
 
 function stats() {
-  const target = id("hero-stats"); clear(target);
   const s = state.data.summary;
-  const unanswerable = state.records.filter(record => record.question && record.answerable === 0).length;
-  for (const [number, text] of [[s.unique_images, "product photographs"], [s.with_vqa, "real questions"],
-    [unanswerable, "source-labeled unanswerable"], [s.audit_cases, "cases in the review set"]]) {
-    const card = el("div", "hero-stat"); card.append(el("strong", "", number), el("span", "", text)); target.append(card);
-  }
+  id("hero-stats").textContent = `${s.unique_images} photos · ${s.with_vqa} original questions`;
 }
 
 function openCollectionWith(overrides) {
