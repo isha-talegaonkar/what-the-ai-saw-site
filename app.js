@@ -3,7 +3,7 @@ const comparison = typeof module !== "undefined" ? require("./comparison.js") : 
 const defaultFilters = () => ({ domain: "all", question: "any", answerable: "any", model: "all",
   blur: false, framing: false, rotation: false, exposure: false, obstruction: false,
   text: false, needsReview: false, audit: false, comparison: "any", responseMode: "any", search: "" });
-const state = { data: null, records: [], current: 0, view: "story", reviews: {}, message: "",
+const state = { data: null, records: [], current: 0, view: "collection", reviews: {}, message: "",
   filters: defaultFilters(), limit: 50, patternMetric: "no_exact", patternGroup: "blur", patternPage: 0 };
 
 function el(tag, className, content) {
@@ -87,75 +87,6 @@ function setView(view) {
 function stats() {
   const s = state.data.summary;
   id("hero-stats").textContent = `${s.unique_images} photos · ${s.with_vqa} original questions`;
-}
-
-function openCollectionWith(overrides) {
-  state.filters = { ...defaultFilters(), ...overrides };
-  state.limit = 50;
-  setView("collection");
-  id("collection-title").scrollIntoView({ block: "start", behavior: "smooth" });
-}
-
-function renderStory() {
-  const record = state.records.find(item => item.image === "VizWiz_train_00000072.jpg") ||
-    state.records.find(item => item.question && item.models?.open && item.models?.closed);
-  if (record) {
-    const photo = id("story-photo"); photo.src = imageURL(record);
-    const caption = record.captions?.find(item => !item.is_rejected && !item.is_precanned)?.caption;
-    photo.alt = caption ? `Source photograph. Human caption: ${caption}` : `Source photograph ${record.image}`;
-    id("story-question").textContent = record.question;
-    const [answer, count] = answerGroups(record.answers)[0] || ["No crowd answer", 0];
-    id("story-human").textContent = `${count} of ${record.answers.length} crowd answers: “${answer}”. Source answerability label: ${record.answerable ? "answerable" : "unanswerable"}.`;
-    id("story-open").textContent = record.models?.open?.answer?.text || "No recorded answer";
-    id("story-closed").textContent = record.models?.closed?.answer?.text || "No recorded answer";
-    id("story-open-description").textContent = record.models?.open?.description?.text || "No recorded description";
-    id("story-closed-description").textContent = record.models?.closed?.description?.text || "No recorded description";
-    id("story-inspect").addEventListener("click", () => {
-      goTo(state.records.indexOf(record)); setView("trace");
-      id("trace-title").scrollIntoView({ block: "start", behavior: "smooth" });
-    });
-  }
-  const questions = state.records.filter(item => item.question);
-  const quality = questions.filter(item => item.quality_votes);
-  const lenses = [
-    { number: quality.filter(item => item.quality_votes.BLR >= 3).length, title: "Blur",
-      text: "At least three of five workers flagged blur.", filter: { blur: true }, denominator: quality.length, tone: "amber" },
-    { number: quality.filter(item => item.quality_votes.FRM >= 3).length, title: "Framing",
-      text: "At least three flagged framing.", filter: { framing: true }, denominator: quality.length, tone: "blue" },
-    { number: quality.filter(item => item.quality_votes.ROT >= 3).length, title: "Rotation",
-      text: "At least three flagged rotation.", filter: { rotation: true }, denominator: quality.length, tone: "teal" },
-  ];
-  const target = id("story-lenses"); clear(target);
-  for (const lens of lenses) {
-    const card = el("button", `lens-card ${lens.tone}`); card.type = "button";
-    card.append(el("span", "lens-kicker", `${lens.number} / ${lens.denominator} QUESTION PHOTOS`),
-      el("strong", "lens-number", lens.number), el("span", "lens-title", lens.title),
-      el("span", "lens-copy", lens.text), el("span", "lens-cta", "Inspect cases →"));
-    card.addEventListener("click", () => openCollectionWith(lens.filter)); target.append(card);
-  }
-  const sparse = id("story-sparse");
-  sparse.textContent = `At the same 3-of-5 threshold, ${quality.filter(item => item.quality_votes.DRK >= 3).length} image is flagged dark, ${quality.filter(item => item.quality_votes.BRT >= 3).length} bright, and ${quality.filter(item => item.quality_votes.OBS >= 3).length} obstructed. The collection filters can inspect cases with even one vote for these rarer issues.`;
-  const textLabeled = questions.filter(item => item.text_detected !== null);
-  id("story-text-count").textContent = textLabeled.filter(item => item.text_detected === true).length;
-  id("story-text-denominator").textContent = textLabeled.length;
-  id("story-text-link").addEventListener("click", () => openCollectionWith({ text: true }));
-  const unanswerable = questions.filter(item => item.answerable === 0);
-  id("story-unanswerable-count").textContent = unanswerable.length;
-  const bars = id("story-uncertainty"); clear(bars);
-  for (const [provider, title] of [["open", "Open model"], ["closed", "Closed model"]]) {
-    const eligible = unanswerable.filter(item => comparison.responseMode(item, provider) !== "unavailable");
-    const detected = eligible.filter(item => comparison.responseMode(item, provider) === "explicit_uncertainty").length;
-    const row = el("div", "uncertainty-row");
-    const heading = el("div", "uncertainty-heading"); heading.append(el("span", "", title),
-      el("strong", "", `${detected} / ${eligible.length}`));
-    const track = el("div", "uncertainty-track");
-    const segment = el("div", `uncertainty-segment ${provider}`);
-    segment.style.width = `${eligible.length ? 100 * detected / eligible.length : 0}%`;
-    track.append(segment); row.append(heading, track,
-      el("p", "", "Explicit inability-to-answer wording detected")); bars.append(row);
-  }
-  bars.append(el("p", "uncertainty-caveat", "Pattern counts depend on wording. Other responses include hedges and partial answers; they are not labeled confident or wrong."));
-  id("story-unanswerable-link").addEventListener("click", () => openCollectionWith({ answerable: "0" }));
 }
 
 function badge(text, variant = "") { return el("span", `badge ${variant}`, text); }
@@ -246,54 +177,57 @@ function modelReviewSelect(record, provider, field, title, options) {
 }
 
 function renderDecision(record) {
-  const modelTarget = id("model-outputs"); clear(modelTarget);
   const models = record.models || {};
-  for (const [key, title] of [["closed", "Closed model"], ["open", "Open model"]]) {
-    const panel = el("section", "model-slot"); panel.append(el("h4", "", title));
+  const reviewTarget = id("model-review"); clear(reviewTarget);
+  for (const [key, title] of [["open", "Open model"], ["closed", "Closed model"]]) {
+    const target = id(`model-output-${key}`); clear(target);
     const model = models[key];
-    if (!model) panel.append(el("p", "muted", "No model run yet. An answer will appear here only after an actual recorded run."));
-    else {
-      panel.append(el("span", "small-label", model.model_id || "Model ID unavailable"));
-      for (const [task, label] of [["description", "Generic description"], ["answer", "Answer to the question"]]) {
-        const result = model[task];
-        panel.append(el("h5", "", label));
-        panel.append(el("p", result?.status === "success" ? "model-text" : "muted",
-          result?.status === "success" ? result.text : `Run status: ${result?.status || "not run"}`));
-      }
-      const exact = comparison.exactComparison(record, key);
-      if (["exact", "no_exact"].includes(exact.status)) {
-        panel.append(badge(exact.status === "exact" ? `Exact crowd answer: ${exact.count}/${exact.crowd_total}` :
-          "No exact crowd-answer string", exact.status === "no_exact" ? "warning" : ""));
-        panel.append(el("p", "chart-detail", "A wording check only. A paraphrase needs human review."));
-      }
-      if (record.question && model.description?.status === "success" && model.answer?.status === "success") {
-        panel.append(el("h5", "", "Analyst check"));
-        panel.append(modelReviewSelect(record, key, "description", "Does the generic description address the person's goal?",
-          [["", "Not reviewed"], ["yes", "Yes"], ["no", "No"], ["unclear", "Unclear"]]));
-        panel.append(modelReviewSelect(record, key, "answer", "Is the direct answer supported by the image?",
-          [["", "Not reviewed"], ["yes", "Yes"], ["no", "No"], ["unclear", "Unclear"]]));
-        panel.append(modelReviewSelect(record, key, "crowd_agreement", "Compared with the crowd answers, what does this answer mean?",
-          [["", "Not reviewed"], ["same", "Same meaning"], ["different", "Different meaning"],
-            ["abstains", "Model abstains"], ["unclear", "Unclear or crowd split"]]));
-      }
+    if (!model) {
+      target.append(el("p", "muted", "No recorded model response for this image."));
+      continue;
     }
-    modelTarget.append(panel);
+    target.append(el("p", "model-id", model.model_id || "Model ID unavailable"));
+    for (const [task, label] of [["answer", "Answer to the question"], ["description", "Generic image description"]]) {
+      const result = model[task];
+      const block = el("div", "model-response");
+      block.append(el("h4", "", label));
+      block.append(el("p", result?.status === "success" ? "model-text" : "muted",
+        result?.status === "success" ? result.text : `Run status: ${result?.status || "not run"}`));
+      target.append(block);
+    }
+    const exact = comparison.exactComparison(record, key);
+    if (["exact", "no_exact"].includes(exact.status)) {
+      target.append(badge(exact.status === "exact" ? `Exact crowd answer: ${exact.count}/${exact.crowd_total}` :
+        "No exact crowd-answer string", exact.status === "no_exact" ? "warning" : ""));
+      target.append(el("p", "chart-detail", "A string check only. A paraphrase needs human review."));
+    }
+    if (record.question && model.description?.status === "success" && model.answer?.status === "success") {
+      const panel = el("section", "model-review-group"); panel.append(el("h4", "", title));
+      panel.append(modelReviewSelect(record, key, "description", "Does the description address the person's goal?",
+        [["", "Not reviewed"], ["yes", "Yes"], ["no", "No"], ["unclear", "Unclear"]]));
+      panel.append(modelReviewSelect(record, key, "answer", "Is the answer supported by the image?",
+        [["", "Not reviewed"], ["yes", "Yes"], ["no", "No"], ["unclear", "Unclear"]]));
+      panel.append(modelReviewSelect(record, key, "crowd_agreement", "Compared with the crowd answers, what does this answer mean?",
+        [["", "Not reviewed"], ["same", "Same meaning"], ["different", "Different meaning"],
+          ["abstains", "Model abstains"], ["unclear", "Unclear or crowd split"]]));
+      reviewTarget.append(panel);
+    }
   }
   const pair = comparison.modelPairComparison(record);
   if (["exact", "no_exact"].includes(pair.status)) {
-    const panel = el("section", "model-slot"); panel.append(el("h4", "", "Open versus closed"));
+    const panel = el("section", "model-review-group"); panel.append(el("h4", "", "Open versus closed"));
     panel.append(badge(pair.status === "exact" ? "Same exact answer string" : "Different answer strings",
       pair.status === "no_exact" ? "warning" : ""));
     panel.append(el("p", "chart-detail", "Compare meaning before calling this a model disagreement."));
-    panel.append(reviewSelect(record, "model_pair_agreement", "Do the two model answers mean the same thing?",
+    panel.append(reviewSelect(record, "model_pair_agreement", "Do the two answers mean the same thing?",
       [["", "Not reviewed"], ["same", "Same meaning"], ["different", "Different meaning"],
         ["abstains", "One or both abstain"], ["unclear", "Unclear"]]));
-    modelTarget.append(panel);
+    reviewTarget.append(panel);
   }
   const target = id("decision-form"); clear(target);
-  target.append(el("h4", "", "Your evidence-to-action note"));
+  target.append(el("h4", "", "Evidence and next step"));
   if (!record.question) {
-    target.append(el("p", "muted", "This image has no original question, so a question-specific decision trace is unavailable."));
+    target.append(el("p", "muted", "This image has no original question, so a question-specific note is unavailable."));
     return;
   }
   target.append(reviewSelect(record, "sufficiency", "Does this photo contain enough evidence to answer the original question?",
@@ -721,23 +655,23 @@ async function start() {
     if (state.data.mode === "pages_external_images")
       id("site-mode").textContent = "Public dataset explorer · photographs served by VizWiz.";
     loadReviews(); stats();
-    renderStory();
     const firstRun = state.records.findIndex(record => record.models?.open?.description?.status === "success" && record.models?.open?.answer?.status === "success");
     if (firstRun >= 0) state.current = firstRun;
     renderRecord();
     id("previous").addEventListener("click", () => goTo(state.current - 1));
     id("next").addEventListener("click", () => goTo(state.current + 1));
     id("next-audit").addEventListener("click", goToNextAudit);
-    id("hero-start").addEventListener("click", () => { setView("story"); id("story-title").scrollIntoView({ block: "start", behavior: "smooth" }); });
-    id("hero-explore").addEventListener("click", () => openCollectionWith({}));
     id("trace-search").addEventListener("keydown", event => {
       if (event.key !== "Enter") return;
       const query = normal(event.target.value); if (!query) return;
       const index = state.records.findIndex(record => `${record.image} ${record.question || ""}`.toLowerCase().includes(query));
       if (index >= 0) goTo(index); else { state.message = "No matching filename or question."; renderTraceStatus(); }
     });
-    for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click", () => setView(tab.dataset.view));
-    const view = location.hash.slice(1); setView(["story", "trace", "collection", "method"].includes(view) ? view : "story");
+    for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click", () => {
+      setView(tab.dataset.view);
+      id(tab.dataset.view).scrollIntoView({ block: "start" });
+    });
+    const view = location.hash.slice(1); setView(["trace", "collection", "method"].includes(view) ? view : "collection");
   } catch (error) { id("hero-stats").textContent = `Could not load local data: ${error.message}`; }
 }
 if (typeof document !== "undefined") start();
