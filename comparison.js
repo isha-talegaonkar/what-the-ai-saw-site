@@ -88,7 +88,35 @@ function factorCounts(records, reviews, provider) {
   return { noExact, eligible: eligible.length, different, judged: judged.length };
 }
 
+function patternGroups(records) {
+  const groups = [
+    ["blur", "Blur", "3–5 of 5 quality votes", r => r.quality_votes?.BLR >= 3],
+    ["framing", "Poor framing", "3–5 of 5 quality votes", r => r.quality_votes?.FRM >= 3],
+    ["text", "Text detected", "Crowd flag, not text density", r => r.text_detected === true],
+    ["unanswerable", "Source unanswerable", "VizWiz answerability label", r => r.answerable === 0],
+  ];
+  return groups.map(([key, label, detail, test]) => ({ key, label, detail,
+    records: records.filter(r => r.question && test(r)) }));
+}
+
+function patternMetricCounts(records, reviews, provider, metric) {
+  if (metric === "no_exact") {
+    const { noExact, eligible } = factorCounts(records, reviews, provider);
+    return { count: noExact, total: eligible };
+  }
+  if (metric === "reviewed_difference") {
+    const { different, judged } = factorCounts(records, reviews, provider);
+    return { count: different, total: judged };
+  }
+  if (metric === "explicit_uncertainty") {
+    const available = records.filter(r => responseMode(r, provider) !== "unavailable");
+    return { count: available.filter(r => responseMode(r, provider) === "explicit_uncertainty").length,
+      total: available.length };
+  }
+  throw new Error(`Unknown pattern metric: ${metric}`);
+}
+
 const answerComparison = { comparisonKey, crowdCounts, exactComparison, modelPairComparison,
-  responseMode, factorGroups, factorCounts };
+  responseMode, factorGroups, factorCounts, patternGroups, patternMetricCounts };
 if (typeof window !== "undefined") window.answerComparison = answerComparison;
 if (typeof module !== "undefined") module.exports = answerComparison;

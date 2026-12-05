@@ -4,7 +4,7 @@ const defaultFilters = () => ({ domain: "all", question: "any", answerable: "any
   blur: false, framing: false, rotation: false, exposure: false, obstruction: false,
   text: false, needsReview: false, audit: false, comparison: "any", responseMode: "any", search: "" });
 const state = { data: null, records: [], current: 0, view: "story", reviews: {}, message: "",
-  filters: defaultFilters(), limit: 50 };
+  filters: defaultFilters(), limit: 50, patternMetric: "no_exact", patternGroup: "blur", patternPage: 0 };
 
 function el(tag, className, content) {
   const item = document.createElement(tag);
@@ -392,7 +392,11 @@ function selectFilter(parent, key, title, options) {
   const wrapper = el("label", "filter-field", title); const select = el("select");
   for (const [value, text] of options) { const option = el("option", "", text); option.value = value; select.append(option); }
   select.value = state.filters[key];
-  select.addEventListener("change", () => { state.filters[key] = select.value; state.limit = 50; renderResults(); });
+  select.addEventListener("change", () => {
+    state.filters[key] = select.value; state.limit = 50; state.patternPage = 0;
+    if (key === "domain" || key === "answerable") renderPatternToolbar();
+    renderResults();
+  });
   wrapper.append(select); parent.append(wrapper);
 }
 
@@ -513,6 +517,122 @@ function renderResponseMatrix(records) {
   return section;
 }
 
+const patternMetrics = {
+  no_exact: { label: "No exact crowd-answer string", description: "A screening signal; paraphrases may count as nonmatches." },
+  reviewed_difference: { label: "Reviewed meaning difference", description: "Only cases judged same or different in this browser are counted." },
+  explicit_uncertainty: { label: "Explicit inability wording", description: "A wording screen; other responses remain unclassified." },
+};
+
+function renderPatternToolbar() {
+  const target = id("pattern-toolbar"); clear(target);
+  const metric = el("label", "pattern-control", "Comparison");
+  const metricSelect = el("select");
+  for (const [value, option] of Object.entries(patternMetrics)) {
+    const item = el("option", "", option.label); item.value = value; metricSelect.append(item);
+  }
+  metricSelect.value = state.patternMetric;
+  metricSelect.addEventListener("change", () => {
+    state.patternMetric = metricSelect.value; state.patternPage = 0; renderPatternMap(filteredRecords());
+  });
+  metric.append(metricSelect); target.append(metric);
+  for (const [key, label, options] of [
+    ["domain", "Source", [["all", "Food + medication"], ["food_subset", "Food subset"], ["medication_product", "Medication products"]]],
+    ["answerable", "Source answerability", [["any", "All question cases"], ["1", "Answerable"], ["0", "Unanswerable"]]],
+  ]) {
+    const wrapper = el("label", "pattern-control", label); const select = el("select");
+    for (const [value, text] of options) { const item = el("option", "", text); item.value = value; select.append(item); }
+    select.value = state.filters[key];
+    select.addEventListener("change", () => {
+      state.filters[key] = select.value; state.patternPage = 0; state.limit = 50;
+      renderCollection();
+    });
+    wrapper.append(select); target.append(wrapper);
+  }
+}
+
+function renderPatternMap(matches) {
+  const target = id("pattern-map"); clear(target);
+  const records = matches.map(item => item.record);
+  const groups = comparison.patternGroups(records);
+  const selected = groups.find(group => group.key === state.patternGroup) || groups[0];
+  const map = el("section", "pattern-panel");
+  const header = el("div", "pattern-head");
+  header.append(el("h3", "", "Pattern map"),
+    el("p", "", `${records.filter(record => record.question).length} question cases in the current filters`));
+  map.append(header);
+  const labels = el("div", "pattern-labels");
+  labels.append(el("span", "", "Factor"), el("span", "open", "Open model"),
+    el("span", "closed", "Closed model"), el("span", "", "Cases"));
+  map.append(labels);
+  for (const group of groups) {
+    const row = el("button", "pattern-row"); row.type = "button";
+    row.setAttribute("aria-pressed", String(group.key === selected.key));
+    const name = el("span", "pattern-name");
+    name.append(el("strong", "", group.label), el("small", "", group.detail)); row.append(name);
+    const spokenCounts = [];
+    for (const provider of ["open", "closed"]) {
+      const { count, total } = comparison.patternMetricCounts(group.records, state.reviews, provider, state.patternMetric);
+      spokenCounts.push(`${provider} model ${total ? `${count} of ${total}` : "no eligible responses"}`);
+      const measure = el("span", `pattern-measure ${provider}`);
+      const track = el("span", "pattern-track"); const fill = el("span", "pattern-fill");
+      fill.style.width = `${total ? 100 * count / total : 0}%`;
+      track.append(fill); track.setAttribute("aria-hidden", "true");
+      measure.append(track, el("span", "pattern-value", total ? `${count} / ${total}` : "—"));
+      row.append(measure);
+    }
+    row.append(el("span", "pattern-size", group.records.length));
+    row.setAttribute("aria-label", `${group.label}, ${group.records.length} question cases. ${patternMetrics[state.patternMetric].label}: ${spokenCounts.join(", ")}. Inspect cases.`);
+    row.addEventListener("click", () => {
+      state.patternGroup = group.key; state.patternPage = 0; renderPatternMap(filteredRecords());
+      id("pattern-cases")?.scrollIntoView({ block: "nearest" });
+    });
+    map.append(row);
+  }
+  map.append(el("p", "pattern-caveat", `${patternMetrics[state.patternMetric].description} Bars share a 0–100% scale; factors overlap. Each fraction uses the model's eligible cases in that row.`));
+  target.append(map);
+
+  const shelf = el("section", "pattern-shelf"); shelf.id = "pattern-cases";
+  const shelfHead = el("div", "pattern-shelf-head");
+  shelfHead.append(el("h3", "", `${selected.label}: inspect the photographs`),
+    el("p", "", `${selected.records.length} matching question images · ordered by the frozen dataset`));
+  shelf.append(shelfHead);
+  if (!selected.records.length) {
+    shelf.append(el("p", "empty", "No question images match this factor and the current filters."));
+  } else {
+    const pageSize = 6;
+    const pageCount = Math.ceil(selected.records.length / pageSize);
+    state.patternPage = Math.min(state.patternPage, pageCount - 1);
+    const start = state.patternPage * pageSize;
+    const cards = el("div", "pattern-cards");
+    for (const record of selected.records.slice(start, start + pageSize)) {
+      const card = el("article", "pattern-case");
+      const photo = el("img"); photo.src = imageURL(record); photo.loading = "lazy";
+      const caption = record.captions?.find(item => !item.is_rejected && !item.is_precanned)?.caption;
+      photo.alt = caption ? `VizWiz photograph. Human caption: ${caption}` : `VizWiz photograph ${record.image}`;
+      const text = el("div", "pattern-case-copy");
+      text.append(el("span", "pattern-case-kicker", "Original question"),
+        el("p", "pattern-case-question", record.question));
+      const action = el("button", "text-button", "Inspect case"); action.type = "button";
+      action.addEventListener("click", () => {
+        goTo(state.records.indexOf(record)); setView("trace");
+        id("trace-title").scrollIntoView({ block: "start" });
+      });
+      text.append(action); card.append(photo, text); cards.append(card);
+    }
+    shelf.append(cards);
+    const pager = el("div", "pattern-pager");
+    const previous = el("button", "secondary", "Previous cases"); previous.type = "button";
+    previous.disabled = state.patternPage === 0;
+    previous.addEventListener("click", () => { state.patternPage--; renderPatternMap(filteredRecords()); });
+    const next = el("button", "secondary", "Next cases"); next.type = "button";
+    next.disabled = state.patternPage >= pageCount - 1;
+    next.addEventListener("click", () => { state.patternPage++; renderPatternMap(filteredRecords()); });
+    pager.append(previous, el("span", "", `${start + 1}–${Math.min(start + pageSize, selected.records.length)} of ${selected.records.length}`), next);
+    shelf.append(pager);
+  }
+  target.append(shelf);
+}
+
 function renderFilters() {
   const target = id("filters"); clear(target);
   selectFilter(target, "domain", "Source collection", [["all", "Both collections"], ["food_subset", "Food subset"], ["medication_product", "Medication products"]]);
@@ -543,11 +663,14 @@ function renderFilters() {
 function renderResults() {
   const target = id("results"); clear(target);
   const matches = filteredRecords();
+  renderPatternMap(matches);
   const head = el("div", "results-head"); head.append(el("strong", "", `${matches.length} of ${state.records.length} images`));
   head.append(el("span", "", "Conditions can overlap. These counts are not failure or safety rates.")); target.append(head);
-  target.append(renderOverview(matches));
-  target.append(renderResponseMatrix(matches.map(item => item.record)));
-  target.append(renderFactorAnalysis(matches.map(item => item.record)));
+  const details = el("details", "analysis-details");
+  details.append(el("summary", "", "Detailed counts and comparison tables"));
+  details.append(renderOverview(matches), renderResponseMatrix(matches.map(item => item.record)),
+    renderFactorAnalysis(matches.map(item => item.record)));
+  target.append(details);
   const tools = el("div", "review-tools");
   const exportButton = el("button", "secondary", "Export analyst notes (JSON)"); exportButton.type = "button";
   exportButton.addEventListener("click", () => downloadJSON("what-the-ai-saw-notes.json", { schema_version: 1, dataset: datasetSignature(), exported_at: new Date().toISOString(), reviews: state.reviews }));
@@ -592,7 +715,7 @@ function renderResults() {
   }
 }
 
-function renderCollection() { renderFilters(); renderResults(); }
+function renderCollection() { renderPatternToolbar(); renderFilters(); renderResults(); }
 
 async function start() {
   try {
