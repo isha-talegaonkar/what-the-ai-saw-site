@@ -5,15 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A public work-in-progress explorer of visual questions about food and medication packaging.">
   <title>What the AI Saw</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=neutral-20261204">
   <script src="comparison.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <a class="brand" href="./">WHAT THE AI SAW<span class="brand-dot">●</span></a>
-    <div class="header-meta"><span class="header-label">A VISUAL EVIDENCE EXPLORER</span><span class="local-pill">PUBLIC WORK IN PROGRESS</span></div>
+    <a class="brand" href="./">WHAT THE AI SAW</a>
   </header>
   <main id="main">
     <section class="hero" aria-labelledby="title">
@@ -32,7 +31,8 @@
     </nav>
     <section id="trace" class="view" aria-labelledby="trace-title" hidden>
       <div class="section-head"><div><p class="eyebrow">ONE PHOTO · HUMAN AND MODEL RESPONSES</p><h2 id="trace-title">Inspect an image</h2></div><span id="position">—</span></div>
-      <div class="trace-toolbar"><button id="previous" type="button" aria-label="Previous image">← Previous</button><label>Find a question or filename<input id="trace-search" type="search" placeholder="Search the collection"></label><button id="next" type="button" aria-label="Next image">Next →</button><button id="next-audit" type="button">Next audit case →</button></div>
+      <div class="trace-toolbar"><button id="previous" type="button" aria-label="Previous photo in the full collection">Previous photo</button><label>Find a question or filename<input id="trace-search" type="search" placeholder="Search the collection"></label><button id="next" type="button" aria-label="Next photo in the full collection">Next photo</button><button id="next-audit" type="button" aria-label="Next photo in the 100-case review set">Next review-set photo</button></div>
+      <p class="trace-toolbar-note">Previous and Next move through all 551 photos. Review-set photos are a fixed 100-image set for closer inspection.</p>
       <div class="evidence-desk">
         <article class="panel image-panel"><div class="panel-top"><span>SOURCE PHOTO</span><span id="image-name"></span></div><div id="photo" class="photo"></div><div id="source-tags" class="tags"></div><div class="question-box"><span class="small-label">ORIGINAL QUESTION</span><blockquote id="question"></blockquote></div></article>
         <div class="evidence-main">

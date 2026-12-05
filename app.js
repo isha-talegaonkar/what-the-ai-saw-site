@@ -528,7 +528,7 @@ function renderPatternMap(matches) {
   if (!selected.records.length) {
     shelf.append(el("p", "empty", "No question images match this factor and the current filters."));
   } else {
-    const pageSize = 6;
+    const pageSize = 20;
     const pageCount = Math.ceil(selected.records.length / pageSize);
     state.patternPage = Math.min(state.patternPage, pageCount - 1);
     const start = state.patternPage * pageSize;
